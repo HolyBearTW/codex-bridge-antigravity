@@ -2,6 +2,8 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+**HolyBear Windows x64 安裝模板 v0.1.1-holybear** — [下載安裝包](https://github.com/HolyBearTW/codex-bridge-antigravity/releases/tag/v0.1.1-holybear)。新版包含 Powertools／agy-fast 安裝工具，以及隨聊天模型切換的輕量記憶整理。
+
 輕量級本機 OpenAI Responses API 橋接器，將 Google Antigravity 官方 CLI (`agy`) 無縫整合至 OpenAI Codex（支援 Desktop 與 CLI），同時完整保留原生 GPT 模型的路由與認證機制。
 
 ![Codex 模型選單顯示原生 GPT 與 Antigravity 模型](assets/model-selector.png)
@@ -56,7 +58,7 @@ Antigravity 模型路由會宣告 `input_modalities: ["text", "image"]`。本機
 
 ## 前置需求
 
-- **Node.js**：`>= 22.0.0`
+- **Node.js**：`>= 22.15`
 - **Google Antigravity CLI (`agy`)**：已安裝並完成官方帳號登入（執行 `agy models` 需能列出模型）。
 - **OpenAI Codex**：已安裝 Codex Desktop 或 Codex CLI。
 
@@ -64,12 +66,25 @@ Antigravity 模型路由會宣告 `input_modalities: ["text", "image"]`。本機
 
 ## 快速開始
 
+### Windows x64 安裝
+
+從上方 Release 下載 `codex-bridge-antigravity-v0.1.1-holybear-windows-x64.zip` 並解壓縮，在解壓縮後的資料夾執行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1 -Workspace 'C:\path\to\your-project' -EnableMemoryRouting
+npm run plugins:install
+```
+
+先以自己的 ChatGPT 與 Google 帳號登入 Codex 與官方 `agy`。安裝器會核對 x64 啟動器的 SHA-256，並建立目前使用者的背景服務。`-EnableMemoryRouting` 會啟用記憶功能：Gemini 聊天優先使用 Flash，GPT 聊天優先使用 GPT-6-Luna；額度不足時會改用另一方並消耗其額度。若要沿用原本的記憶設定，省略此參數。
+
+若這台電腦已從其他資料夾安裝橋接服務，先在原資料夾執行 `node src/cli.mjs disconnect`，再安裝新版。完成後重新開啟 Codex；Powertools 的介面會在重新開啟 Antigravity 後載入。開啟 `http://127.0.0.1:17842/usage` 可查看 Antigravity 額度。
+
 ### 1. 檢測與診斷
 
 複製此專案並檢測本機環境：
 
 ```bash
-git clone https://github.com/Jakevin/codex-bridge-antigravity.git
+git clone --branch v0.1.1-holybear https://github.com/HolyBearTW/codex-bridge-antigravity.git
 cd codex-bridge-antigravity
 
 # 執行自動化回歸測試

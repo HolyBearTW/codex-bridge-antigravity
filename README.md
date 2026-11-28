@@ -2,6 +2,8 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+**HolyBear Windows x64 template v0.1.1-holybear** — [Download the installation bundle](https://github.com/HolyBearTW/codex-bridge-antigravity/releases/tag/v0.1.1-holybear). Includes Powertools/agy-fast installation and lightweight memory routing that follows the source chat's provider.
+
 A lightweight local OpenAI Responses API bridge that seamlessly integrates the official Google Antigravity CLI (`agy`) into OpenAI Codex (Desktop & CLI), while preserving native GPT model routing and authentication.
 
 ![Codex model picker showing native GPT and Antigravity models](assets/model-selector.png)
@@ -56,7 +58,7 @@ Antigravity model routes advertise `input_modalities: ["text", "image"]`. Local 
 
 ## Prerequisites
 
-- **Node.js**: `>= 22.0.0`
+- **Node.js**: `>= 22.15`
 - **Google Antigravity CLI (`agy`)**: Installed and authenticated (`agy models` must list available models).
 - **OpenAI Codex**: Desktop app or CLI installed.
 
@@ -64,12 +66,25 @@ Antigravity model routes advertise `input_modalities: ["text", "image"]`. Local 
 
 ## Quick Start
 
+### Windows x64 Installation
+
+Download and extract `codex-bridge-antigravity-v0.1.1-holybear-windows-x64.zip` from the release above. In the extracted directory, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1 -Workspace 'C:\path\to\your-project' -EnableMemoryRouting
+npm run plugins:install
+```
+
+Sign in to Codex and the official `agy` CLI with your own ChatGPT and Google accounts first. The installer verifies the x64 launcher's SHA-256 and registers a current-user background service. `-EnableMemoryRouting` enables memories and prefers Flash for Gemini chats or GPT-6-Luna for GPT chats. A quota rejection switches to the other provider and consumes that provider's allowance. Omit this flag to keep your existing memory settings.
+
+If another checkout already owns the bridge service, run `node src/cli.mjs disconnect` from that checkout before installing this version. Reopen Codex after installation, and reopen Antigravity to load Powertools. The Antigravity quota dashboard is available at `http://127.0.0.1:17842/usage`.
+
 ### 1. Verification & Diagnostics
 
 Clone this repository and verify your local environment:
 
 ```bash
-git clone https://github.com/Jakevin/codex-bridge-antigravity.git
+git clone --branch v0.1.1-holybear https://github.com/HolyBearTW/codex-bridge-antigravity.git
 cd codex-bridge-antigravity
 
 # Run automated test suite

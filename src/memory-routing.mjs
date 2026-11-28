@@ -40,7 +40,7 @@ export function createMemoryRouter(config) {
     },
 
     async run(payload, metadata, execute) {
-      const home = dirname(config.codexStatePath || codexConfigPath());
+      const home = config.codexHome || dirname(config.codexStatePath || codexConfigPath());
       let ownerId = metadata.threadId;
       let memoryRoot;
       if (metadata.stage === "consolidation") {

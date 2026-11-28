@@ -11,6 +11,7 @@ import test from 'node:test';
 
 const results = [];
 const evidence = new URL('../outputs/watchdog-lifecycle/scenarios.json', import.meta.url);
+mkdirSync(dirname(fileURLToPath(evidence)), { recursive: true });
 const fast = { intervalMs: 80, timeoutMs: 160, tcpTimeoutMs: 80, ipcTimeoutMs: 80,
   failureThreshold: 3, startupGraceMs: 50, cooldownMs: 50, unhealthyAfterMs: 200,
   activeUnresponsiveAfterMs: 600, drainMs: 1_500, forceKillAfterMs: 100,

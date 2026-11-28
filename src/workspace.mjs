@@ -31,7 +31,7 @@ export function createWorkspacePolicy(config) {
     throw new AgyError("不得將整個使用者目錄或其上層目錄授權給 AGY。", "WORKSPACE_NOT_ALLOWED");
   }
   const defaultCwd = canonicalDirectory(config.cwd);
-  const codexHome = dirname(codexConfigPath());
+  const codexHome = config.codexHome || dirname(codexConfigPath());
   if (!roots.some(root => inside(root, defaultCwd))) {
     throw new AgyError("AGY 預設工作目錄不在允許的工作區內。", "WORKSPACE_NOT_ALLOWED");
   }

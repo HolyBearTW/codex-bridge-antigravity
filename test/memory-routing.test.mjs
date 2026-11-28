@@ -62,6 +62,15 @@ for (const version of ["memories", "memories_v2"]) {
   });
 }
 
+test("memory routing uses the Codex home saved by the Windows installer", async t => {
+  const f = fixture(t);
+  f.config.codexHome = f.root;
+  delete f.config.codexStatePath;
+  const router = createMemoryRouter(f.config);
+  const result = await router.run(f.extraction, router.identify(f.extraction), async p => p);
+  assert.equal(result.model, "antigravity/gemini-3.8-flash");
+});
+
 test("startup extraction waits for the first foreground model before its database record is complete", async t => {
   const f = fixture(t);
   f.state.exec("UPDATE threads SET model = NULL");

@@ -23,13 +23,19 @@ import { fetchNative, nativeWebSocketHeaders, nativeWebSocketUrl, pipeNativeResp
 const MAX_ENCODED_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_DECODED_BODY_BYTES = 128 * 1024 * 1024;
 
+function isLocalRequest(req) {
+  const host = req.headers.host?.toLowerCase() || "";
+  return /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host)
+    && !["cross-site", "same-site"].includes(req.headers["sec-fetch-site"])
+    && (!req.headers.origin || req.headers.origin === `http://${host}`);
+}
+
 function json(res, status, value) {
   const body = JSON.stringify(value);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-    "access-control-allow-origin": "*",
   });
   res.end(body);
 }
@@ -689,6 +695,10 @@ function openNativeWebSocket(config, req, peer, onEvent, onClose) {
 }
 
 function acceptWebSocket(config, workspace, models, conversations, responseStates, announcedTurns, lifecycle, memoryRouter, req, socket, head) {
+  if (!isLocalRequest(req)) {
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    return;
+  }
   if (lifecycle.draining) {
     socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
     return;
@@ -1025,15 +1035,11 @@ export function createBridgeServer(config, models) {
   const responseStates = new Map();
   const announcedTurns = new Map();
   const server = createServer(async (req, res) => {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET,POST,OPTIONS",
-        "access-control-allow-headers": "content-type,authorization",
-      });
-      res.end();
+    if (!isLocalRequest(req)) {
+      json(res, 403, errorPayload("The bridge accepts requests from the local Codex client and its local dashboard.", "forbidden"));
       return;
     }
+    if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
     const url = new URL(req.url || "/", `http://${config.host}:${config.port}`);
     if (url.pathname !== "/healthz") {
       if (lifecycle.draining) {

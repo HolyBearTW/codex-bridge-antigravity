@@ -36,14 +36,33 @@ extern "C" void WINAPI Start() {
     startup.hStdInput = input;
     startup.hStdOutput = log;
     startup.hStdError = log;
+
+    // Stopping the scheduled task closes the job and stops the watchdog and its worker.
+    const auto job = CreateJobObjectW(nullptr, nullptr);
+    if (!job) ExitProcess(GetLastError());
+    auto limits = static_cast<JOBOBJECT_EXTENDED_LIMIT_INFORMATION*>(
+        LocalAlloc(LPTR, sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
+    if (!limits) ExitProcess(ERROR_NOT_ENOUGH_MEMORY);
+    limits->BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, limits, sizeof(*limits))) {
+        ExitProcess(GetLastError());
+    }
+    LocalFree(limits);
+
     PROCESS_INFORMATION process = {};
-    if (!CreateProcessW(arguments[1], command, nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+    if (!CreateProcessW(arguments[1], command, nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                         nullptr, nullptr, &startup, &process)) ExitProcess(GetLastError());
+    if (!AssignProcessToJobObject(job, process.hProcess) || ResumeThread(process.hThread) == DWORD(-1)) {
+        const auto error = GetLastError();
+        TerminateProcess(process.hProcess, error);
+        ExitProcess(error);
+    }
     CloseHandle(process.hThread);
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hProcess);
+    CloseHandle(job);
     CloseHandle(input);
     CloseHandle(log);
     LocalFree(command);

@@ -1,5 +1,7 @@
 # codex-bridge-antigravity
 
+此页为上游文档。Windows x64 版的安装脚本与 Codex 提示词见[安装指南](README.zh-TW.md)。
+
 [English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 轻量级本地 OpenAI Responses API 桥接器，将 Google Antigravity 官方 CLI (`agy`) 无缝集成至 OpenAI Codex（支持 Desktop 与 CLI），同时完整保留原生 GPT 模型的路由与认证机制。
@@ -56,7 +58,7 @@ Antigravity 模型路由会声明 `input_modalities: ["text", "image"]`。本地
 
 ## 前置要求
 
-- **Node.js**：`>= 22.0.0`
+- **Node.js**：`>= 22.15`
 - **Google Antigravity CLI (`agy`)**：已安装并完成官方账号登录（运行 `agy models` 需能列出模型）。
 - **OpenAI Codex**：已安装 Codex Desktop 或 Codex CLI。
 
@@ -69,7 +71,7 @@ Antigravity 模型路由会声明 `input_modalities: ["text", "image"]`。本地
 克隆本项目并检测本地环境：
 
 ```bash
-git clone https://github.com/Jakevin/codex-bridge-antigravity.git
+git clone https://github.com/HolyBearTW/codex-bridge-antigravity.git
 cd codex-bridge-antigravity
 
 # 运行自动化回归测试

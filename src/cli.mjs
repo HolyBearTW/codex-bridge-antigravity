@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { agyVersion } from "./agy.mjs";
 import { appHome, catalogPath, codexConfigPath, integrationStatePath, loadConfig, resolveAgyExecutable, resolveCwd, saveConfig } from "./config.mjs";
 import { buildCodexCatalog, discoverAgyModels } from "./models.mjs";
 import { createBridgeServer, listenBridge } from "./server.mjs";
 import { installService, uninstallService } from "./service.mjs";
+import { createWorkspacePolicy } from "./workspace.mjs";
 
 function parseArgs(args) {
   const options = {};
@@ -140,6 +142,21 @@ function ensureRouterProvider(text, provider, route) {
   return patched;
 }
 
+function replaceTableAssignments(text, table, values) {
+  const lines = text.split(/\r?\n/);
+  let start = lines.findIndex(line => line.trim() === `[${table}]`);
+  if (start < 0) { lines.push("", `[${table}]`); start = lines.length - 1; }
+  const next = lines.slice(start + 1).findIndex(line => /^\s*\[/.test(line));
+  let end = next < 0 ? lines.length : start + 1 + next;
+  for (const [key, value] of Object.entries(values)) {
+    const index = lines.findIndex((line, i) => i > start && i < end && new RegExp(`^\\s*${key}\\s*=`).test(line));
+    const assignment = `${key} = ${JSON.stringify(value)}`;
+    if (index >= 0) lines[index] = assignment;
+    else { lines.splice(end, 0, assignment); end++; }
+  }
+  return lines.join("\n");
+}
+
 function atomicWrite(path, data) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.tmp-${process.pid}`;
@@ -149,10 +166,14 @@ function atomicWrite(path, data) {
 }
 
 async function setup(options) {
-  let config = await freshConfig(options);
-  config = await refreshModels(config);
-  const route = `http://${config.host}:${config.port}/v1`;
   const configPath = codexConfigPath();
+  let config = { ...await freshConfig(options), codexHome: dirname(configPath) };
+  if (options.cwd) config.allowedWorkspaceRoots = [config.cwd];
+  if (options.memoryRouting === true) {
+    config.memoryRouting = { enabled: true, geminiModel: "antigravity/gemini-3.8-flash", gptModel: "gpt-6-luna" };
+  }
+  createWorkspacePolicy(config);
+  const route = `http://${config.host}:${config.port}/v1`;
   const configExists = existsSync(configPath);
   const currentText = configExists ? readFileSync(configPath, "utf8") : "";
   const currentRoute = getTopLevelAssignment(currentText, "openai_base_url");
@@ -167,7 +188,11 @@ async function setup(options) {
     throw new Error(`Codex already routes through ${routeInUse}. Use --replace-codex-route to switch it reversibly.`);
   }
 
+  config = await refreshModels(config);
+  if (!config.models.length) throw new Error("No supported models returned by agy models. Check your Antigravity login.");
+
   const backupPath = existingState?.backupPath || join(appHome(), "codex", "config.toml.before-antigravity");
+  const hadConfig = existingState?.hadConfig ?? configExists;
   if (!existingState && configExists) {
     mkdirSync(dirname(backupPath), { recursive: true, mode: 0o700 });
     copyFileSync(configPath, backupPath);
@@ -184,22 +209,44 @@ async function setup(options) {
   // therefore accepts WebSocket requests and decides by model: native GPT frames are forwarded
   // to ChatGPT, while antigravity/* frames are translated to AGY CLI turns.
   if (provider && provider !== "openai") patched = ensureRouterProvider(patched, provider, route);
-  atomicWrite(configPath, patched);
+  if (options.memoryRouting === true) {
+    patched = replaceTableAssignments(patched, "features", { memories: true });
+    patched = replaceTableAssignments(patched, "memories", { generate_memories: true, use_memories: true,
+      extract_model: "gpt-6-luna", consolidation_model: "gpt-6-luna", min_rate_limit_remaining_percent: 0 });
+  }
+
+  const service = installService(config);
+  if (process.platform === "win32") {
+    const deadline = Date.now() + 20_000;
+    let ready = false;
+    while (!ready && Date.now() < deadline) {
+      try {
+        const response = await fetch(`http://${config.host}:${config.port}/healthz`, { signal: AbortSignal.timeout(1000) });
+        const health = await response.json();
+        ready = response.ok && health.service === "codex-bridge-antigravity"
+          && health.agy_workspace_ok && health.model_count > 0 && health.cwd === config.cwd;
+      } catch { /* The scheduled task may still be starting. */ }
+      if (!ready) await delay(250);
+    }
+    if (!ready) {
+      if (service.newlyRegistered) uninstallService();
+      throw new Error(`Windows bridge did not become healthy. Inspect ${join(appHome(), "logs")}.`);
+    }
+  }
   const state = {
     version: 1,
     configPath,
     route,
     catalogPath: managedCatalogPath,
-    hadConfig: configExists,
-    backupPath: configExists && existsSync(backupPath) ? backupPath : null,
+    hadConfig,
+    backupPath: hadConfig && existsSync(backupPath) ? backupPath : null,
     installedAt: new Date().toISOString(),
   };
   atomicWrite(statePath, `${JSON.stringify(state, null, 2)}\n`);
-  saveConfig(config);
-  const service = installService(config);
+  atomicWrite(configPath, patched);
   console.log(`Codex route installed: ${route}`);
   console.log(`Models installed: ${config.models.length}`);
-  if (service.installed) console.log(`Background service installed: ${service.plistPath || service.scriptPath}`);
+  if (service.installed) console.log(`Background service installed: ${service.plistPath || service.taskName}`);
   console.log(`Codex restart required. To restore the previous route: codex-bridge-antigravity disconnect`);
 }
 
@@ -207,7 +254,6 @@ function disconnect() {
   const statePath = integrationStatePath();
   if (!existsSync(statePath)) throw new Error("Antigravity Codex integration is not installed");
   const state = JSON.parse(readFileSync(statePath, "utf8"));
-  uninstallService();
   const current = existsSync(state.configPath) ? readFileSync(state.configPath, "utf8") : "";
   const currentRoute = getTopLevelAssignment(current, "openai_base_url");
   if (currentRoute && currentRoute !== state.route) throw new Error("Codex route changed after setup; refusing to overwrite it");
@@ -219,6 +265,7 @@ function disconnect() {
     unlinkSync(state.configPath);
     console.log("Removed the Codex config created by Antigravity setup");
   }
+  uninstallService();
   unlinkSync(statePath);
 }
 
@@ -295,7 +342,8 @@ async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2));
   const command = positional[0] || "doctor";
   if (command === "version") {
-    console.log("codex-bridge-antigravity 0.1.0");
+    const { name, version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    console.log(`${name} ${version}`);
     return;
   }
   if (command === "models") {
