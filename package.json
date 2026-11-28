@@ -11,6 +11,7 @@
     "serve": "node src/cli.mjs serve",
     "doctor": "node src/cli.mjs doctor",
     "setup": "node src/cli.mjs setup",
+    "plugins:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-agy-plugins.ps1",
     "test": "node --test test/*.test.mjs"
   },
   "repository": {
@@ -27,7 +28,7 @@
     "openai"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "license": "MIT"
 }

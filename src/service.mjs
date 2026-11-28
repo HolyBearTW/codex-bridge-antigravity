@@ -89,6 +89,31 @@ export function buildServicePlist(config) {
 }
 
 export function installService(config) {
+  if (process.platform === "win32") {
+    const scriptPath = join(appHome(), "start-bridge.ps1");
+    const logDir = join(appHome(), "logs");
+    mkdirSync(logDir, { recursive: true });
+    const ps = value => `'${String(value).replaceAll("'", "''")}'`;
+    const supervisorPath = fileURLToPath(new URL("./supervisor.mjs", import.meta.url));
+    const installDirectory = fileURLToPath(new URL("../", import.meta.url));
+    const launcherPath = join(installDirectory, "bin", "bridge-service.exe");
+    if (!existsSync(launcherPath)) throw new Error("Build windows/launcher.cpp as bin/bridge-service.exe before installing the Windows service");
+    const script = `Start-ScheduledTask -TaskName 'CodexAntigravityBridge'\n`;
+    writeFileSync(scriptPath, script);
+    const install = `$ErrorActionPreference = 'Stop'
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$action = New-ScheduledTaskAction -Execute ${ps(launcherPath)} -Argument ${ps(`"${process.execPath}" "${supervisorPath}" "${appHome()}"`)} -WorkingDirectory ${ps(installDirectory)}
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
+$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'CodexAntigravityBridge' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Codex Antigravity 橋接：登入自動啟動，斷線自動恢復。' -Force | Out-Null
+Start-ScheduledTask -TaskName 'CodexAntigravityBridge'
+`;
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(install, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true });
+    if (result.status !== 0) throw new Error(`Cannot register Windows startup task: ${result.stderr || result.stdout}`);
+    spawnSync("reg.exe", ["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "CodexAntigravityBridge", "/f"], { encoding: "utf8", windowsHide: true });
+    return { installed: true, scriptPath, taskName: "CodexAntigravityBridge", installDirectory, agyCwd: config.cwd };
+  }
   if (process.platform !== "darwin") return { installed: false, reason: "macOS only" };
   const plistPath = servicePlistPath();
   const logDir = join(appHome(), "logs");
@@ -107,6 +132,14 @@ export function installService(config) {
 }
 
 export function uninstallService() {
+  if (process.platform === "win32") {
+    const remove = "Stop-ScheduledTask -TaskName 'CodexAntigravityBridge' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'CodexAntigravityBridge' -Confirm:$false -ErrorAction SilentlyContinue";
+    spawnSync("powershell.exe", ["-NoProfile", "-Command", remove], { encoding: "utf8", windowsHide: true });
+    spawnSync("reg.exe", ["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "CodexAntigravityBridge", "/f"], { encoding: "utf8", windowsHide: true });
+    const scriptPath = join(appHome(), "start-bridge.ps1");
+    if (existsSync(scriptPath)) unlinkSync(scriptPath);
+    return { removed: true, scriptPath };
+  }
   if (process.platform !== "darwin") return { removed: false, reason: "macOS only" };
   const user = uid();
   if (user) launchctl(["bootout", `gui/${user}/${SERVICE_LABEL}`]);

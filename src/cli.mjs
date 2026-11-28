@@ -45,7 +45,7 @@ async function freshConfig(options) {
 
 async function refreshModels(config) {
   try {
-    const models = await discoverAgyModels(config.agyPath);
+    const models = await discoverAgyModels(config.agyPath, config.cwd);
     const updated = { ...config, models, lastModelsRefresh: new Date().toISOString() };
     saveConfig(updated);
     return updated;
@@ -177,11 +177,13 @@ async function setup(options) {
   const managedCatalogPath = catalogPath();
   atomicWrite(managedCatalogPath, `${JSON.stringify(managedCatalog, null, 2)}\n`);
   let patched = replaceTopLevelAssignment(currentText, "openai_base_url", route);
-  patched = replaceTopLevelAssignment(patched, "model_catalog_json", managedCatalogPath);
+  const patchedLines = patched.split(/\r?\n/);
+  const topLevelLimit = topLevelEnd(patchedLines);
+  patched = patchedLines.filter((line, index) => index >= topLevelLimit || !/^\s*model_catalog_json\s*=/.test(line)).join("\n");
   // Codex chooses the Responses transport per provider, not per catalog row. The local router
   // therefore accepts WebSocket requests and decides by model: native GPT frames are forwarded
   // to ChatGPT, while antigravity/* frames are translated to AGY CLI turns.
-  patched = ensureRouterProvider(patched, provider, route);
+  if (provider && provider !== "openai") patched = ensureRouterProvider(patched, provider, route);
   atomicWrite(configPath, patched);
   const state = {
     version: 1,
@@ -197,7 +199,7 @@ async function setup(options) {
   const service = installService(config);
   console.log(`Codex route installed: ${route}`);
   console.log(`Models installed: ${config.models.length}`);
-  if (service.installed) console.log(`Background service installed: ${service.plistPath}`);
+  if (service.installed) console.log(`Background service installed: ${service.plistPath || service.scriptPath}`);
   console.log(`Codex restart required. To restore the previous route: codex-bridge-antigravity disconnect`);
 }
 
@@ -226,7 +228,7 @@ async function doctor(options) {
   let models;
   try {
     version = await agyVersion(config.agyPath);
-    models = await discoverAgyModels(config.agyPath);
+    models = await discoverAgyModels(config.agyPath, config.cwd);
   } catch (error) {
     console.log(`✗ AGY CLI: ${error.message}`);
     process.exitCode = 1;
@@ -256,8 +258,7 @@ async function refreshCatalog(options) {
 }
 
 async function serve(options) {
-  let config = await freshConfig(options);
-  config = await refreshModels(config);
+  const config = await freshConfig(options);
   try {
     const managedCatalog = buildCodexCatalog(config.models);
     atomicWrite(catalogPath(), `${JSON.stringify(managedCatalog, null, 2)}\n`);
@@ -268,9 +269,26 @@ async function serve(options) {
   await listenBridge(server, config);
   console.log(`codex-bridge-antigravity listening on http://${config.host}:${config.port}/v1`);
   console.log(`AGY: ${config.agyPath} | cwd: ${config.cwd} | mode: ${config.mode}`);
-  const shutdown = () => server.close(() => process.exit(0));
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  // Bind before contacting AGY: a failed login/model discovery must not disable GPT.
+  void discoverAgyModels(config.agyPath, config.cwd).then(models => {
+    config.models.splice(0, config.models.length, ...models);
+    saveConfig({ ...config, lastModelsRefresh: new Date().toISOString() });
+    atomicWrite(catalogPath(), `${JSON.stringify(buildCodexCatalog(models), null, 2)}\n`);
+  }).catch(error => console.error(`Antigravity model refresh failed; native routing remains available: ${error.message}`));
+  const shutdown = async (timeoutMs = 30_000) => {
+    const result = await server.shutdown(timeoutMs);
+    console.log(JSON.stringify({ event: "graceful_shutdown_complete", pid: process.pid, ...result }));
+    process.exit(0);
+  };
+  process.on("message", message => {
+    if (message?.type === "watchdog.status" && process.connected) {
+      process.send({ type: "watchdog.status", id: message.id, pid: process.pid, lifecycle: server.bridgeLifecycle.snapshot() });
+    } else if (message?.type === "watchdog.shutdown") {
+      void shutdown(message.timeoutMs);
+    }
+  });
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
 }
 
 async function main() {
@@ -282,12 +300,17 @@ async function main() {
   }
   if (command === "models") {
     const config = await freshConfig(options);
-    const models = await discoverAgyModels(config.agyPath);
+    const models = await discoverAgyModels(config.agyPath, config.cwd);
     for (const model of models) console.log(`${model.id}\t${model.displayName}`);
     return;
   }
   if (command === "doctor") return doctor(options);
   if (command === "serve") return serve(options);
+  if (command === "service-install") {
+    const service = installService(await freshConfig(options));
+    console.log(JSON.stringify(service));
+    return;
+  }
   if (command === "setup") return setup(options);
   if (command === "refresh-catalog") return refreshCatalog(options);
   if (command === "disconnect") return disconnect();

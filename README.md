@@ -112,7 +112,42 @@ node src/cli.mjs setup --cwd "$PWD" --replace-codex-route
 
 Restart your Codex Desktop application or restart the Codex CLI. You will now see `Gemini 3.8 Flash ...` models alongside native GPT models in the model dropdown.
 
-### 4. Disconnect & Restore
+### 4. Install Antigravity Plugins (Windows, Optional)
+
+Install [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools) and [agy-fast](https://github.com/INK-Q/agy-fast):
+
+```powershell
+npm run plugins:install
+# If the bridge uses a specific agy executable:
+npm run plugins:install -- -AgyPath 'C:\path\to\agy.exe'
+```
+
+The script downloads both projects, runs their official installers, backs up Codex and Antigravity configuration to `backups/agy-plugins-*`, then validates and enables the plugins. To use existing local checkouts, pass `-PowertoolsSource` and `-FastSource`.
+
+- **Powertools** adds context telemetry, usage statistics and conversation features to Antigravity, including desktop and CLI usage records. Reopen Antigravity to load its interface.
+- **agy-fast** installs the native plugin and registers its five batching tools with Codex using `codex mcp add agy-fast`. If the MCP tools have not appeared in Codex, start a new session. Pass the current workspace's absolute `cwd` on each call.
+
+Codex executes tools for bridge conversations. The bundled `codex-bridge.local.md` rule routes agy-fast through the tools supplied by Codex for the current turn. The bridge service can keep running; new AGY sessions discover the plugins. Installation does not force either client to close.
+
+### Background Memory Routing
+
+Enable source-chat routing for memory extraction and consolidation in the bridge's `config.json`:
+
+```json
+"memoryRouting": {
+  "enabled": true,
+  "geminiModel": "antigravity/gemini-3.8-flash",
+  "gptModel": "gpt-6-luna"
+}
+```
+
+Gemini chats prefer Flash; GPT chats prefer GPT-6-Luna. Memory requests use low reasoning effort and Standard service, independently of the foreground model. A quota rejection retries the same request on the other lightweight model, consuming that provider's allowance. If both are exhausted, the bridge returns a retryable error; Codex retains the job for its normal memory retry schedule.
+
+The router uses Codex memory metadata and the local jobs database, reading the source chat's current model for every request. Switching back to GPT restores GPT preference. Inspect `memory_routing` in `/healthz` and `memory_model_route` logs for the selected model.
+
+Also set `extract_model = "gpt-6-luna"` and `consolidation_model = "gpt-6-luna"` under Codex's `[memories]` so the client prepares context using the lightweight model's limits. Codex's own account quota guard may still defer starting a background job; bridge failover applies after a memory request reaches it.
+
+### 5. Disconnect & Restore
 
 To restore your pre-setup Codex configuration at any time:
 

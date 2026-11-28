@@ -112,7 +112,42 @@ node src/cli.mjs setup --cwd "$PWD" --replace-codex-route
 
 重新啟動 Codex Desktop 應用程式或重新開啟 Codex CLI。現在模型選單中除了原生的 GPT 模型外，還會出現 `Gemini 3.8 Flash ...` 模型可供選取。
 
-### 4. 取消整合與還原
+### 4. 安裝 Antigravity 外掛（Windows，可選）
+
+整合 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools) 與 [agy-fast](https://github.com/INK-Q/agy-fast)：
+
+```powershell
+npm run plugins:install
+# 若橋接器使用特定 agy 執行檔：
+npm run plugins:install -- -AgyPath 'C:\path\to\agy.exe'
+```
+
+安裝腳本下載兩個專案並執行各自的官方安裝器，備份 Codex 與 Antigravity 設定至 `backups/agy-plugins-*`，再驗證並啟用外掛。已有本機原始碼時，可傳入 `-PowertoolsSource` 與 `-FastSource`，省略下載。
+
+- **Powertools**：在 Antigravity 介面提供上下文、用量統計與會話功能，可統計桌面端與 CLI 記錄。重新開啟 Antigravity 後載入；這些介面元件顯示於 Antigravity。
+- **agy-fast**：安裝原生外掛，並透過 `codex mcp add agy-fast` 登記到 Codex，提供批次搜尋、編輯、符號大綱、區段讀取與檢查工具。若 Codex 尚未載入 MCP，請重新開啟工作階段；呼叫時傳入當前工作區的絕對 `cwd`。
+
+橋接器由 Codex 執行工具。安裝器會加入附帶的 `codex-bridge.local.md` 規則，讓 AGY 經由本回合提供的 Codex 工具呼叫 agy-fast。既有橋接服務可繼續運行，新啟動的 AGY 工作階段會讀取外掛。安裝不會強制關閉客戶端。
+
+### 背景記憶模型路由
+
+在橋接器 `config.json` 加入以下設定，讓記憶擷取與整理隨來源聊天切換供應商：
+
+```json
+"memoryRouting": {
+  "enabled": true,
+  "geminiModel": "antigravity/gemini-3.8-flash",
+  "gptModel": "gpt-6-luna"
+}
+```
+
+Gemini 聊天優先使用 Flash；GPT 聊天優先使用 GPT-6-Luna。記憶請求使用低推理強度與 Standard 服務，與前景的高階模型分開。額度拒絕時，將同一份請求改送另一方的輕量模型；這可能消耗另一方的額度。兩方都不足時回報可重試錯誤，讓 Codex 保留工作並依原有記憶排程重試。
+
+路由使用 Codex 的記憶工作中繼資料及本機工作資料庫，並在每次請求讀取來源聊天目前的模型；切回 GPT 後即恢復優先使用 GPT。`/healthz` 的 `memory_routing` 與 `memory_model_route` 日誌可查看實際路由。
+
+建議在 Codex 的 `[memories]` 設定 `extract_model = "gpt-6-luna"` 與 `consolidation_model = "gpt-6-luna"`，使客戶端也使用輕量模型的上下文規格。Codex 自身仍可能因帳戶額度保護而延後啟動背景工作；橋接器的跨供應商切換在收到記憶請求後生效。
+
+### 5. 取消整合與還原
 
 若想還原至執行 `setup` 前的 Codex 設定，隨時執行：
 
